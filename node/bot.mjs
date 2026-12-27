@@ -74,7 +74,17 @@ function targetWeights(series) {
   return w;
 }
 
+const increments = {};
+async function qtyIncrement(symbol) {
+  if (!increments[symbol]) {
+    const inst = await api(`/v1/instruments/${symbol}`);
+    increments[symbol] = Number(inst.qty_increment ?? 0.000001);
+  }
+  return increments[symbol];
+}
+
 async function placeOrder(symbol, deltaNotional, price, equity) {
+  const inc = await qtyIncrement(symbol);
   // One order may open/add at most 25% of equity: chunk at 20%.
   let remaining = deltaNotional;
   while (Math.abs(remaining) > equity * 0.005) {
@@ -84,7 +94,7 @@ async function placeOrder(symbol, deltaNotional, price, equity) {
       client_order_id: `mf1.${COMMIT8}.${state.seq}`,
       symbol, asset_class: "crypto", type: "market", time_in_force: "gtc",
       side: chunk > 0 ? "buy" : "sell",
-      ...(chunk > 0 ? { notional: chunk.toFixed(2) } : { qty: (Math.abs(chunk) / price).toFixed(6) }),
+      ...(chunk > 0 ? { notional: chunk.toFixed(2) } : { qty: (Math.floor(Math.abs(chunk) / price / inc) * inc).toFixed(8) }),
     };
     const accepted = await api("/v1/orders", { method: "POST", body: JSON.stringify(body) });
     log("order", body.client_order_id, body.side, symbol, chunk.toFixed(2), accepted?.order?.status ?? accepted?.order?.id ?? "");
